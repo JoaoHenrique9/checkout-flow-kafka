@@ -1,0 +1,21 @@
+{
+  "type": "record",
+  "name": "OrderCreated",
+  "namespace": "dev.pedidos.events",
+  "doc": "Pedido criado. Topico: order.created. Chave: orderId.",
+  "fields": [
+    {"name": "orderId", "type": "string"},
+    {"name": "customerId", "type": "string"},
+    {"name": "items", "type": {"type": "array", "items": {
+      "type": "record",
+      "name": "OrderItem",
+      "fields": [
+        {"name": "sku", "type": "string"},
+        {"name": "quantity", "type": "int"},
+        {"name": "unitPriceCents", "type": "long"}
+      ]
+    }}},
+    {"name": "totalCents", "type": "long"},
+    {"name": "createdAt", "type": "long", "doc": "epoch millis"}
+  ]
+}

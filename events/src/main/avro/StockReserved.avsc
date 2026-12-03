@@ -1,0 +1,11 @@
+{
+  "type": "record",
+  "name": "StockReserved",
+  "namespace": "dev.pedidos.events",
+  "doc": "Estoque reservado. Topico: inventory.reserved. Chave: orderId.",
+  "fields": [
+    {"name": "orderId", "type": "string"},
+    {"name": "customerId", "type": "string"},
+    {"name": "totalCents", "type": "long"}
+  ]
+}

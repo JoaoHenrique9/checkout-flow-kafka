@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "OrderCancelled",
+  "namespace": "dev.pedidos.events",
+  "doc": "Pedido cancelado. Topico: order.cancelled. Chave: orderId.",
+  "fields": [
+    {"name": "orderId", "type": "string"},
+    {"name": "customerId", "type": "string"},
+    {"name": "reason", "type": "string"},
+    {"name": "cancelledAt", "type": "long", "doc": "epoch millis"}
+  ]
+}

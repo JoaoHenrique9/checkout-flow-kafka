@@ -1,0 +1,10 @@
+{
+  "type": "record",
+  "name": "StockFailed",
+  "namespace": "dev.pedidos.events",
+  "doc": "Falha na reserva de estoque. Topico: inventory.failed. Chave: orderId.",
+  "fields": [
+    {"name": "orderId", "type": "string"},
+    {"name": "reason", "type": "string"}
+  ]
+}

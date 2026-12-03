@@ -1,0 +1,9 @@
+{
+  "type": "record",
+  "name": "StockReleased",
+  "namespace": "dev.pedidos.events",
+  "doc": "Estoque devolvido (compensacao). Topico: inventory.released. Chave: orderId.",
+  "fields": [
+    {"name": "orderId", "type": "string"}
+  ]
+}

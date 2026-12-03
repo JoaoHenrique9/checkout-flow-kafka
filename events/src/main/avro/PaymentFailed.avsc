@@ -1,0 +1,10 @@
+{
+  "type": "record",
+  "name": "PaymentFailed",
+  "namespace": "dev.pedidos.events",
+  "doc": "Pagamento recusado. Topico: payment.failed. Chave: orderId.",
+  "fields": [
+    {"name": "orderId", "type": "string"},
+    {"name": "reason", "type": "string"}
+  ]
+}

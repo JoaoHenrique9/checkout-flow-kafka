@@ -1,0 +1,10 @@
+{
+  "type": "record",
+  "name": "PaymentApproved",
+  "namespace": "dev.pedidos.events",
+  "doc": "Pagamento aprovado. Topico: payment.approved. Chave: orderId.",
+  "fields": [
+    {"name": "orderId", "type": "string"},
+    {"name": "paymentId", "type": "string"}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "type": "record",
+  "name": "OrderConfirmed",
+  "namespace": "dev.pedidos.events",
+  "doc": "Pedido confirmado. Topico: order.confirmed. Chave: orderId.",
+  "fields": [
+    {"name": "orderId", "type": "string"},
+    {"name": "customerId", "type": "string"},
+    {"name": "totalCents", "type": "long"},
+    {"name": "confirmedAt", "type": "long", "doc": "epoch millis"}
+  ]
+}
