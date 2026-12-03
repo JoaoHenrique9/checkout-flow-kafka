@@ -1,0 +1,31 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: analytics-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:29092}
+    streams:
+      application-id: analytics-service
+      properties:
+        # Exactly-once tambem no Streams (estado + saida + offsets em uma transacao)
+        processing.guarantee: exactly_once_v2
+        commit.interval.ms: 1000
+        # Cache desligado: cada atualizacao da janela e emitida na hora (melhor para demo).
+        # Em producao, manter o cache reduz trafego.
+        statestore.cache.max.bytes: 0
+
+schema:
+  registry:
+    url: ${SCHEMA_REGISTRY_URL:http://localhost:8090}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
