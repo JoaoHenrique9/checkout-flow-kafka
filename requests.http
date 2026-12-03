@@ -1,0 +1,62 @@
+### Requisicoes de demo. Use com a extensao "REST Client" do VS Code ou com o HTTP Client do IntelliJ.
+
+### 1. Caminho feliz: 2 itens, total de R$ 40,00
+# @name pedido
+POST http://localhost:8081/orders
+Content-Type: application/json
+
+{
+  "customerId": "cliente-1",
+  "items": [
+    { "sku": "SKU-001", "quantity": 2, "unitPriceCents": 1500 },
+    { "sku": "SKU-002", "quantity": 1, "unitPriceCents": 1000 }
+  ]
+}
+
+### Consultar o pedido (troque pelo orderId retornado acima)
+GET http://localhost:8081/orders/{{pedido.response.body.$.orderId}}
+
+### 2. Falha de estoque: SKU-RARE so tem 2 unidades
+POST http://localhost:8081/orders
+Content-Type: application/json
+
+{
+  "customerId": "cliente-2",
+  "items": [ { "sku": "SKU-RARE", "quantity": 3, "unitPriceCents": 5000 } ]
+}
+
+### 3. Pagamento recusado por limite (R$ 12.000,00 > R$ 10.000,00): o estoque deve voltar
+POST http://localhost:8081/orders
+Content-Type: application/json
+
+{
+  "customerId": "cliente-3",
+  "items": [ { "sku": "SKU-003", "quantity": 1, "unitPriceCents": 1200000 } ]
+}
+
+### 4. Notificacao que sempre falha (retry com backoff e depois DLT)
+POST http://localhost:8081/orders
+Content-Type: application/json
+
+{
+  "customerId": "boom-1",
+  "items": [ { "sku": "SKU-004", "quantity": 1, "unitPriceCents": 2500 } ]
+}
+
+### Estoque atual
+GET http://localhost:8082/stock
+
+### Caos: pagamento lento (3s) e 30% de recusas
+POST http://localhost:8083/chaos
+Content-Type: application/json
+
+{ "latencyMs": 3000, "failureRate": 0.3 }
+
+### Caos: voltar ao normal
+POST http://localhost:8083/chaos
+Content-Type: application/json
+
+{ "latencyMs": 0, "failureRate": 0 }
+
+### Vendas por minuto (Kafka Streams, interactive query)
+GET http://localhost:8085/analytics/sales-per-minute?lastMinutes=30
