@@ -1,0 +1,229 @@
+# Sobe tudo: docker compose up --build
+# Maquina com pouca memoria: COMPOSE_PROFILES=light docker compose up --build
+#   (o perfil "full", padrao no arquivo .env, inclui Kafka UI e analytics-service)
+
+x-app-env: &app-env
+  KAFKA_BOOTSTRAP: kafka:9092
+  SCHEMA_REGISTRY_URL: http://schema-registry:8081
+
+x-app-depends: &app-depends
+  kafka-init:
+    condition: service_completed_successfully
+  schema-registry:
+    condition: service_healthy
+
+services:
+  # ------------------------------------------------------------------ infraestrutura
+  kafka:
+    image: apache/kafka:3.9.1
+    hostname: kafka
+    ports:
+      - "29092:29092"   # acesso a partir da sua maquina (fora do Docker)
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller   # KRaft: sem ZooKeeper
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  kafka-init:
+    image: apache/kafka:3.9.1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    volumes:
+      - ./infra/kafka/create-topics.sh:/scripts/create-topics.sh:ro
+    entrypoint: ["sh", "/scripts/create-topics.sh"]
+    restart: "no"
+
+  schema-registry:
+    image: confluentinc/cp-schema-registry:7.9.2
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8090:8081"
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: kafka:9092
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8081/subjects >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  postgres-order:
+    image: postgres:16-alpine
+    # wal_level=logical e obrigatorio para o Debezium ler as mudancas
+    command: ["postgres", "-c", "wal_level=logical"]
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: orders
+    volumes:
+      - ./infra/postgres-order/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d orders"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  postgres-inventory:
+    image: postgres:16-alpine
+    command: ["postgres", "-c", "wal_level=logical"]
+    ports:
+      - "5434:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: inventory
+    volumes:
+      - ./infra/postgres-inventory/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d inventory"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  connect:
+    image: quay.io/debezium/connect:3.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres-order:
+        condition: service_healthy
+      postgres-inventory:
+        condition: service_healthy
+    ports:
+      - "8088:8083"
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: connect-cluster
+      CONFIG_STORAGE_TOPIC: connect_configs
+      OFFSET_STORAGE_TOPIC: connect_offsets
+      STATUS_STORAGE_TOPIC: connect_statuses
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8083/connectors >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+
+  connect-init:
+    image: curlimages/curl:8.11.0
+    depends_on:
+      connect:
+        condition: service_healthy
+    volumes:
+      - ./infra/connect/register-connectors.sh:/scripts/register-connectors.sh:ro
+      - ./infra/connect/connectors:/connectors:ro
+    entrypoint: ["sh", "/scripts/register-connectors.sh"]
+    restart: "no"
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    profiles: ["full"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+      schema-registry:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      KAFKA_CLUSTERS_0_SCHEMAREGISTRY: http://schema-registry:8081
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME: debezium
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS: http://connect:8083
+
+  # ------------------------------------------------------------------ servicos
+  order-service:
+    build:
+      context: .
+      args:
+        SERVICE: order-service
+    depends_on:
+      <<: *app-depends
+      postgres-order:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    environment:
+      <<: *app-env
+      DB_URL: jdbc:postgresql://postgres-order:5432/orders
+    mem_limit: 512m
+
+  inventory-service:
+    build:
+      context: .
+      args:
+        SERVICE: inventory-service
+    depends_on:
+      <<: *app-depends
+      postgres-inventory:
+        condition: service_healthy
+    ports:
+      - "8082:8082"
+    environment:
+      <<: *app-env
+      DB_URL: jdbc:postgresql://postgres-inventory:5432/inventory
+    mem_limit: 512m
+
+  payment-service:
+    build:
+      context: .
+      args:
+        SERVICE: payment-service
+    depends_on:
+      <<: *app-depends
+    ports:
+      - "8083:8083"
+    environment:
+      <<: *app-env
+    mem_limit: 512m
+
+  notification-service:
+    build:
+      context: .
+      args:
+        SERVICE: notification-service
+    depends_on:
+      <<: *app-depends
+    ports:
+      - "8084:8084"
+    environment:
+      <<: *app-env
+    mem_limit: 512m
+
+  analytics-service:
+    build:
+      context: .
+      args:
+        SERVICE: analytics-service
+    profiles: ["full"]
+    depends_on:
+      <<: *app-depends
+    ports:
+      - "8085:8085"
+    environment:
+      <<: *app-env
+    mem_limit: 640m

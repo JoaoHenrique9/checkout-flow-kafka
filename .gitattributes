@@ -1,0 +1,5 @@
+# Scripts rodam dentro de containers Linux: precisam terminar linhas com LF, mesmo no Windows.
+*.sh text eol=lf
+*.json text eol=lf
+*.sql text eol=lf
+*.yml text eol=lf
