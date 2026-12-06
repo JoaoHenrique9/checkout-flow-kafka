@@ -1,4 +1,4 @@
-# saga-shop
+# checkout-flow-kafka
 
 E-commerce em microsserviços, orientado a eventos, construído para praticar e demonstrar Kafka em nível sênior: saga, outbox, exactly-once, retry não bloqueante com DLT, evolução de schema e Kafka Streams. Tudo sobe com um único comando.
 

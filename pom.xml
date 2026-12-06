@@ -12,10 +12,10 @@
   </parent>
 
   <groupId>dev.pedidos</groupId>
-  <artifactId>saga-shop</artifactId>
+  <artifactId>checkout-flow-kafka</artifactId>
   <version>1.0.0-SNAPSHOT</version>
   <packaging>pom</packaging>
-  <name>saga-shop</name>
+  <name>checkout-flow-kafka</name>
   <description>E-commerce orientado a eventos com Kafka: saga, outbox, EOS, retry/DLQ e Streams</description>
 
   <modules>
