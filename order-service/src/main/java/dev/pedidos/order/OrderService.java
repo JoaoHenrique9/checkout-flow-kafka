@@ -8,7 +8,13 @@ import dev.pedidos.order.OrderDtos.CreateOrderRequest;
 import dev.pedidos.order.OrderDtos.ItemRequest;
 import dev.pedidos.order.OrderDtos.OrderView;
 import dev.pedidos.outbox.OutboxPublisher;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -35,12 +41,45 @@ public class OrderService {
         this.outbox = outbox;
     }
 
-    /** Pedido + evento OrderCreated na mesma transacao (outbox). */
+    /** Resultado de create: id do pedido e se a resposta veio de uma requisicao anterior (replay). */
+    public record CreateResult(UUID orderId, boolean replayed) {}
+
+    private record IdempotencyRecord(String requestHash, UUID orderId) {}
+
+    /**
+     * Pedido + evento OrderCreated na mesma transacao (outbox), protegido por Idempotency-Key.
+     *
+     * O INSERT em idempotency_keys ... ON CONFLICT DO NOTHING e a primeira escrita da transacao.
+     * Se a chave ja existe, a transacao concorrente (se houver) termina antes e o SELECT seguinte
+     * enxerga a linha commitada: a repeticao nao cria pedido, nem reserva de estoque, nem evento.
+     */
     @Transactional
-    public UUID create(CreateOrderRequest request) {
+    public CreateResult create(String idempotencyKey, CreateOrderRequest request) {
         validate(request);
-        long total = OrderMath.totalCents(request.items());
+        validateKey(idempotencyKey);
+        String hash = requestHash(request);
         UUID id = UUID.randomUUID();
+
+        int inserted = jdbc.update(
+                "insert into idempotency_keys (key, request_hash, order_id) values (?, ?, ?) "
+                        + "on conflict (key) do nothing",
+                idempotencyKey, hash, id);
+        if (inserted == 0) {
+            IdempotencyRecord previous = jdbc.queryForObject(
+                    "select request_hash, order_id from idempotency_keys where key = ?",
+                    (rs, n) -> new IdempotencyRecord(rs.getString("request_hash"),
+                            rs.getObject("order_id", UUID.class)),
+                    idempotencyKey);
+            if (!hash.equals(previous.requestHash())) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "Idempotency-Key ja usada com um payload diferente");
+            }
+            log.info("Requisicao repetida (Idempotency-Key {}) devolvendo o pedido {}", idempotencyKey,
+                    previous.orderId());
+            return new CreateResult(previous.orderId(), true);
+        }
+
+        long total = OrderMath.totalCents(request.items());
 
         jdbc.update("insert into orders (id, customer_id, total_cents, status) values (?, ?, ?, 'PENDING')",
                 id, request.customerId(), total);
@@ -66,7 +105,19 @@ public class OrderService {
                 .build());
 
         log.info("Pedido {} criado (total {} centavos)", id, total);
-        return id;
+        return new CreateResult(id, false);
+    }
+
+    /** Status atual do pedido (PENDING, CONFIRMED ou CANCELLED), vazio se nao existe. */
+    public Optional<String> statusOf(UUID id) {
+        return jdbc.queryForList("select status from orders where id = ?", String.class, id).stream().findFirst();
+    }
+
+    /** Remove chaves de idempotencia mais antigas que {@code age}. Os pedidos nao sao afetados. */
+    @Transactional
+    public int purgeIdempotencyKeysOlderThan(Duration age) {
+        return jdbc.update("delete from idempotency_keys where created_at < ?",
+                Timestamp.from(Instant.now().minus(age)));
     }
 
     /**
@@ -140,6 +191,30 @@ public class OrderService {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "cada item precisa de sku, quantity > 0 e unitPriceCents > 0");
             }
+        }
+    }
+
+    private void validateKey(String key) {
+        if (key == null || key.isBlank() || key.length() > 255) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "header Idempotency-Key e obrigatorio (ate 255 caracteres)");
+        }
+    }
+
+    /** Hash do conteudo do pedido (cliente, skus, quantidades, precos). Muda se qualquer campo mudar. */
+    static String requestHash(CreateOrderRequest request) {
+        StringBuilder canonical = new StringBuilder(request.customerId()).append('|');
+        for (ItemRequest item : request.items()) {
+            canonical.append(item.sku()).append(',')
+                    .append(item.quantity()).append(',')
+                    .append(item.unitPriceCents()).append(';');
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 indisponivel na JVM", e);
         }
     }
 }
