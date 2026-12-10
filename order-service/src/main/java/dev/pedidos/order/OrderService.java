@@ -35,10 +35,12 @@ public class OrderService {
 
     private final JdbcTemplate jdbc;
     private final OutboxPublisher outbox;
+    private final SkuCatalog skus;
 
-    public OrderService(JdbcTemplate jdbc, OutboxPublisher outbox) {
+    public OrderService(JdbcTemplate jdbc, OutboxPublisher outbox, SkuCatalog skus) {
         this.jdbc = jdbc;
         this.outbox = outbox;
+        this.skus = skus;
     }
 
     /** Resultado de create: id do pedido e se a resposta veio de uma requisicao anterior (replay). */
@@ -57,6 +59,12 @@ public class OrderService {
     public CreateResult create(String idempotencyKey, CreateOrderRequest request) {
         validate(request);
         validateKey(idempotencyKey);
+        // M-02: SKU desconhecido vira 422 aqui, antes de qualquer INSERT (nada e persistido).
+        List<String> unknown = SkuCatalog.unknownSkus(request.items(), skus.knownSkus());
+        if (!unknown.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "SKU desconhecido: " + String.join(", ", unknown));
+        }
         String hash = requestHash(request);
         UUID id = UUID.randomUUID();
 

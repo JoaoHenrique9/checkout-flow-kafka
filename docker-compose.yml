@@ -152,6 +152,7 @@ services:
     environment:
       <<: *app-env
       DB_URL: jdbc:postgresql://postgres:5432/checkout?currentSchema=orders
+      INVENTORY_URL: http://inventory-service:8082   # M-02: validacao de SKU
     mem_limit: 512m
 
   inventory-service:

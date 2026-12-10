@@ -25,6 +25,10 @@ spring:
         spring.deserializer.value.delegate.class: io.confluent.kafka.serializers.KafkaAvroDeserializer
         specific.avro.reader: true
 
+# M-02: catalogo de SKUs consultado no inventory-service antes de gravar o pedido
+inventory:
+  url: ${INVENTORY_URL:http://localhost:8082}
+
 schema:
   registry:
     url: ${SCHEMA_REGISTRY_URL:http://localhost:8090}
