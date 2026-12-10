@@ -66,7 +66,7 @@ services:
       timeout: 5s
       retries: 12
 
-  postgres-order:
+  postgres:
     image: postgres:16-alpine
     # wal_level=logical e obrigatorio para o Debezium ler as mudancas
     command: ["postgres", "-c", "wal_level=logical"]
@@ -75,28 +75,12 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: orders
+      POSTGRES_DB: checkout
     volumes:
-      - ./infra/postgres-order/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d orders"]
-      interval: 5s
-      timeout: 5s
-      retries: 12
-
-  postgres-inventory:
-    image: postgres:16-alpine
-    command: ["postgres", "-c", "wal_level=logical"]
-    ports:
-      - "5434:5432"
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: inventory
-    volumes:
-      - ./infra/postgres-inventory/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d inventory"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d checkout"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -106,9 +90,7 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
-      postgres-order:
-        condition: service_healthy
-      postgres-inventory:
+      postgres:
         condition: service_healthy
     ports:
       - "8088:8083"
@@ -163,13 +145,13 @@ services:
         SERVICE: order-service
     depends_on:
       <<: *app-depends
-      postgres-order:
+      postgres:
         condition: service_healthy
     ports:
       - "8081:8081"
     environment:
       <<: *app-env
-      DB_URL: jdbc:postgresql://postgres-order:5432/orders
+      DB_URL: jdbc:postgresql://postgres:5432/checkout?currentSchema=orders
     mem_limit: 512m
 
   inventory-service:
@@ -179,13 +161,13 @@ services:
         SERVICE: inventory-service
     depends_on:
       <<: *app-depends
-      postgres-inventory:
+      postgres:
         condition: service_healthy
     ports:
       - "8082:8082"
     environment:
       <<: *app-env
-      DB_URL: jdbc:postgresql://postgres-inventory:5432/inventory
+      DB_URL: jdbc:postgresql://postgres:5432/checkout?currentSchema=inventory
     mem_limit: 512m
 
   payment-service:
@@ -227,3 +209,46 @@ services:
     environment:
       <<: *app-env
     mem_limit: 640m
+
+  # ------------------------------------------------------------------ observabilidade (perfil full)
+  # Metricas: Prometheus coleta os servicos (/actuator/prometheus) e o kafka-exporter (lag e throughput).
+  # Painel: Grafana em http://localhost:3000 (usuario admin, senha admin: projeto de estudo, sem dados reais).
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.7.0
+    profiles: ["full"]
+    command: ["--kafka.server=kafka:9092"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "9308:9308"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: ["full"]
+    command: ["--config.file=/etc/prometheus/prometheus.yml"]
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "9090:9090"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    profiles: ["full"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+    ports:
+      - "3001:3000"   # 3000 costuma estar ocupada no host; dentro da rede o Grafana segue na 3000
+    restart: unless-stopped
+
+volumes:
+  pgdata:
