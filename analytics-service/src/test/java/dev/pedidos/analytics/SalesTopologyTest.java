@@ -111,6 +111,21 @@ class SalesTopologyTest {
         assertThat(windows.get(1).value).isEqualTo(2900L);
     }
 
+    /**
+     * A-01: o store precisa guardar janelas por horas, nao so o minuto corrente. Sem retencao explicita,
+     * o Streams retem apenas o tamanho da janela (1 min), e a API perde todas as janelas antigas.
+     */
+    @Test
+    void store_mantem_janelas_antigas_para_a_api_consultar() {
+        // Mesmo padrao do QA: uma janela antiga (01:37) e uma recente (18:23), com ~17h de diferenca.
+        confirm("pedido-1", 4000, Instant.parse("2026-12-09T01:37:10Z"));
+        confirm("pedido-2", 2500, Instant.parse("2026-12-09T18:23:30Z"));
+
+        List<KeyValue<Long, Long>> windows = storeWindows(Instant.parse("2026-12-08T00:00:00Z"),
+                Instant.parse("2026-12-09T23:59:59Z"));
+        assertThat(windows).extracting(kv -> kv.value).containsExactly(4000L, 2500L);
+    }
+
     @Test
     void janela_do_topico_e_a_mesma_que_o_store_expoe() {
         confirm("pedido-1", 4000, T_2040_49);

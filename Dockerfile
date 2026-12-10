@@ -10,7 +10,8 @@ RUN --mount=type=cache,target=/root/.m2 \
 
 FROM eclipse-temurin:25-jre
 ARG SERVICE
-RUN useradd --system --no-create-home app
+RUN useradd --system --no-create-home app \
+ && mkdir -p /var/lib/kafka-streams && chown app:app /var/lib/kafka-streams
 WORKDIR /app
 COPY --from=build /build/${SERVICE}/target/${SERVICE}-*.jar /app/app.jar
 USER app

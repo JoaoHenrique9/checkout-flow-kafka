@@ -208,6 +208,9 @@ services:
       - "8085:8085"
     environment:
       <<: *app-env
+      STREAMS_STATE_DIR: /var/lib/kafka-streams   # A-01: estado persistido em volume
+    volumes:
+      - analytics-state:/var/lib/kafka-streams
     mem_limit: 640m
 
   # ------------------------------------------------------------------ observabilidade (perfil full)
@@ -252,3 +255,4 @@ services:
 
 volumes:
   pgdata:
+  analytics-state:   # estado do Kafka Streams do analytics-service (A-01)

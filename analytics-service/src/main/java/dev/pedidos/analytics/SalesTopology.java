@@ -45,6 +45,13 @@ public class SalesTopology {
     public static final String SALES_STORE = "sales-per-minute";
     public static final String ORDERS_STORE = "orders-per-minute";
 
+    /**
+     * A-01: sem retencao explicita, o store de janelas guarda so o tamanho da janela (1 min) e a API
+     * perde todas as janelas antigas (o changelog fica com 1 dia, mas o store ja descartou o resto).
+     * Retencao de 1 dia mantem o historico que a API consulta (lastMinutes ate 1440).
+     */
+    public static final Duration STORE_RETENTION = Duration.ofDays(1);
+
     @Bean
     KStream<String, OrderConfirmed> salesStream(StreamsBuilder builder,
                                                 @Value("${schema.registry.url}") String schemaRegistryUrl) {
@@ -70,7 +77,8 @@ public class SalesTopology {
                         (key, order, total) -> total + order.getTotalCents(),
                         Materialized.<String, Long, WindowStore<Bytes, byte[]>>as(SALES_STORE)
                                 .withKeySerde(Serdes.String())
-                                .withValueSerde(Serdes.Long()))
+                                .withValueSerde(Serdes.Long())
+                                .withRetention(STORE_RETENTION))
                 .toStream()
                 .map((windowedKey, total) ->
                         KeyValue.pair(Instant.ofEpochMilli(windowedKey.window().start()).toString(), total))
@@ -79,7 +87,8 @@ public class SalesTopology {
         perMinute.count(
                 Materialized.<String, Long, WindowStore<Bytes, byte[]>>as(ORDERS_STORE)
                         .withKeySerde(Serdes.String())
-                        .withValueSerde(Serdes.Long()));
+                        .withValueSerde(Serdes.Long())
+                        .withRetention(STORE_RETENTION));
 
         created
                 .join(confirmed,

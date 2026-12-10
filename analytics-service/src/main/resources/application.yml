@@ -15,6 +15,8 @@ spring:
         # Cache desligado: cada atualizacao da janela e emitida na hora (melhor para demo).
         # Em producao, manter o cache reduz trafego.
         statestore.cache.max.bytes: 0
+      # A-01: estado fora de /tmp (que some ao recriar o container). Volume montado no docker-compose.
+      state-dir: ${STREAMS_STATE_DIR:/tmp/kafka-streams}
 
 schema:
   registry:
