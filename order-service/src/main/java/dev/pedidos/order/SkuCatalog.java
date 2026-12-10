@@ -1,12 +1,14 @@
 package dev.pedidos.order;
 
 import dev.pedidos.order.OrderDtos.ItemRequest;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -22,7 +24,12 @@ public class SkuCatalog {
     private final RestClient inventory;
 
     public SkuCatalog(@Value("${inventory.url}") String inventoryUrl, RestClient.Builder builder) {
-        this.inventory = builder.baseUrl(inventoryUrl).build();
+        // OBS-03 / REC-03: sem timeout, uma queda do inventory (host que nao responde) segurava o POST
+        // por ~2 minutos antes do 503. Com timeout curto a falha volta em segundos.
+        SimpleClientHttpRequestFactory requests = new SimpleClientHttpRequestFactory();
+        requests.setConnectTimeout(Duration.ofSeconds(2));
+        requests.setReadTimeout(Duration.ofSeconds(3));
+        this.inventory = builder.baseUrl(inventoryUrl).requestFactory(requests).build();
     }
 
     /** Linha de GET /stock do inventory-service. */
