@@ -4,3 +4,4 @@ target/
 .vscode/
 .env.local
 *.log
+docs/reports/
