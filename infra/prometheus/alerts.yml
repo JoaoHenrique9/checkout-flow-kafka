@@ -1,0 +1,35 @@
+# Alertas do ambiente local. Ver docs/operacao.md para o que cada um significa e o que fazer.
+groups:
+  - name: checkout-flow
+    rules:
+      # Backlog real: consumer muito atrasado por varios minutos. O limiar e alto de proposito:
+      # marcadores de transacao (ver docs/operacao.md, secao "Lag de marcador transacional") contam
+      # como lag 1 e nao podem disparar o alerta.
+      - alert: ConsumerLagAlto
+        expr: sum by (consumergroup, topic) (kafka_consumergroup_lag) > 10
+        for: 5m
+        labels: {severidade: alta}
+        annotations:
+          summary: "Backlog em {{ $labels.consumergroup }} no topico {{ $labels.topic }}"
+
+      - alert: ErrosHttp5xx
+        expr: sum by (application) (rate(http_server_requests_seconds_count{status=~"5.."}[5m])) > 0.1
+        for: 5m
+        labels: {severidade: alta}
+        annotations:
+          summary: "Mais de 0,1 erro 5xx por segundo em {{ $labels.application }}"
+
+      - alert: LatenciaP95Alta
+        expr: |
+          histogram_quantile(0.95, sum by (application, le) (rate(http_server_requests_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels: {severidade: media}
+        annotations:
+          summary: "p95 acima de 1 s em {{ $labels.application }}"
+
+      - alert: ServicoFora
+        expr: up{job="services"} == 0
+        for: 1m
+        labels: {severidade: alta}
+        annotations:
+          summary: "{{ $labels.instance }} nao responde ao scrape"

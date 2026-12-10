@@ -29,3 +29,8 @@ management:
     health:
       probes:
         enabled: true
+
+# Observabilidade: logs em JSON (ECS, nativo do Spring Boot 3.4+) e histograma de latencia por endpoint
+# (necessario para o p95 do dashboard Grafana em infra/grafana).
+logging.structured.format.console: ecs
+management.metrics.distribution.percentiles-histogram.http.server.requests: true
