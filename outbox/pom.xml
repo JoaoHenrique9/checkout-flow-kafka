@@ -26,5 +26,10 @@
       <groupId>io.confluent</groupId>
       <artifactId>kafka-avro-serializer</artifactId>
     </dependency>
+    <!-- TEL-02: API do Tracer para gravar o traceparent junto do evento (sem bridge; quem decide o exportador e o servico) -->
+    <dependency>
+      <groupId>io.micrometer</groupId>
+      <artifactId>micrometer-tracing</artifactId>
+    </dependency>
   </dependencies>
 </project>

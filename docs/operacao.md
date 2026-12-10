@@ -29,6 +29,7 @@ O `init.sql` do Postgres roda só na criação do volume. Há um único banco, `
 | Prometheus | http://localhost:9090 | alertas em **Alerts** |
 | Grafana | http://localhost:3001 | usuário `admin`, senha `admin`; dashboard "checkout-flow-kafka: visao minima" |
 | kafka-exporter | http://localhost:9308/metrics | lag e throughput do Kafka |
+| Jaeger | http://localhost:16686 | traces distribuídos (perfil `full`); buscar por serviço, por exemplo `order-service` |
 
 A porta do Grafana no host é 3001 porque 3000 costuma estar ocupada no Windows. Dentro da rede Docker ele continua na 3000.
 
@@ -41,6 +42,25 @@ docker logs checkout-flow-kafka-order-service-1 2>&1 | Select-String '"log.level
 ```
 
 Os logs de requisição repetida mostram `Requisicao repetida (Idempotency-Key ...)`.
+
+Quando há um span ativo, cada linha também traz os campos `traceId` e `spanId` no nível de topo do JSON. Para seguir uma requisição de ponta a ponta, copie o `traceId` de uma linha do order-service e filtre os demais serviços:
+
+```powershell
+docker compose logs --no-color inventory-service payment-service notification-service order-service | Select-String '<trace-id>'
+```
+
+O campo `orderId` não é um campo MDC: ele aparece dentro da mensagem (`Pedido <id> criado ...`), então a busca é textual.
+
+## Tracing distribuído (TEL-02)
+
+- Cada serviço usa Micrometer Tracing com a bridge OpenTelemetry e exporta os spans por OTLP/HTTP para o Jaeger (`MANAGEMENT_OTLP_TRACING_ENDPOINT`, definido no `docker-compose.yml`).
+- Na requisição HTTP, o span é criado pelo servidor e o `RestClient` do order-service propaga `traceparent` ao chamar o inventory (`GET /stock`). Esse cliente tem timeout curto (2 s de conexão, 3 s de leitura) para que a queda do inventory vire 503 em segundos.
+- A gravação do evento no outbox copia o span atual para a coluna `traceparent` da tabela `outbox`. O Debezium envia essa coluna como header `traceparent` da mensagem Kafka.
+- O Spring Kafka (observação ativada) cria o span do consumidor a partir desse header, então o trace continua em inventory, payment e notification.
+- O analytics-service (Kafka Streams) não entra no trace: o Streams não usa a observação do Spring Kafka.
+- Para ver um trace: abra http://localhost:16686, escolha o serviço `order-service` e clique em um trace recente. Os spans de inventory, payment e notification aparecem como filhos do POST.
+- Sem o perfil `full` (sem Jaeger), os serviços seguem normalmente e registram avisos de exportação.
+- Em um volume Postgres já existente, a coluna foi adicionada com `alter table ... add column if not exists traceparent text` nos dois schemas `orders` e `inventory`. Em volume novo, o `init.sql` já cria a coluna.
 
 ## Métricas e dashboard
 

@@ -29,6 +29,7 @@ create table outbox (
     type           text        not null,
     topic          text        not null,   -- topico de destino
     payload        bytea       not null,   -- Avro no formato Confluent
+    traceparent    text,                   -- TEL-02: W3C traceparent do span que gravou o evento (vira header Kafka)
     created_at     timestamptz not null default now()
 );
 
@@ -71,6 +72,7 @@ create table outbox (
     type           text        not null,
     topic          text        not null,
     payload        bytea       not null,
+    traceparent    text,                   -- TEL-02: W3C traceparent (vira header Kafka)
     created_at     timestamptz not null default now()
 );
 

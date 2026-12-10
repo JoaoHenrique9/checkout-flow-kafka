@@ -23,5 +23,5 @@
   "transforms.outbox.table.field.event.payload": "payload",
   "transforms.outbox.route.by.field": "topic",
   "transforms.outbox.route.topic.replacement": "${routedByValue}",
-  "transforms.outbox.table.fields.additional.placement": "type:header:eventType"
+  "transforms.outbox.table.fields.additional.placement": "type:header:eventType,traceparent:header:traceparent"
 }

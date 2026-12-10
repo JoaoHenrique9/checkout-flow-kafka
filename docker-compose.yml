@@ -5,6 +5,9 @@
 x-app-env: &app-env
   KAFKA_BOOTSTRAP: kafka:9092
   SCHEMA_REGISTRY_URL: http://schema-registry:8081
+  # TEL-02: spans dos servicos vao por OTLP/HTTP para o Jaeger (perfil full). Sem o Jaeger, o servico segue
+  # normalmente e so registra avisos de exportacao.
+  MANAGEMENT_OTLP_TRACING_ENDPOINT: http://jaeger:4318/v1/traces
 
 x-app-depends: &app-depends
   kafka-init:
@@ -228,6 +231,17 @@ services:
       - "9308:9308"
     restart: unless-stopped
 
+  # Traces distribuidos (TEL-02): UI em http://localhost:16686. Recebe OTLP na 4318 (HTTP).
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    profiles: ["full"]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+      - "4318:4318"
+    restart: unless-stopped
+
   prometheus:
     image: prom/prometheus:v2.55.1
     profiles: ["full"]
@@ -250,6 +264,7 @@ services:
       - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
     depends_on:
       - prometheus
+      - jaeger
     ports:
       - "3001:3000"   # 3000 costuma estar ocupada no host; dentro da rede o Grafana segue na 3000
     restart: unless-stopped

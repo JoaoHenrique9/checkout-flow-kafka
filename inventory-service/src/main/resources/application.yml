@@ -42,3 +42,8 @@ management:
 # (necessario para o p95 do dashboard Grafana em infra/grafana).
 logging.structured.format.console: ecs
 management.metrics.distribution.percentiles-histogram.http.server.requests: true
+# TEL-02: tracing distribuido. Os spans vao por OTLP ao Jaeger (MANAGEMENT_OTLP_TRACING_ENDPOINT, no docker-compose).
+# A observacao do Kafka grava o traceparent nos headers das mensagens e lê o do consumidor.
+management.tracing.sampling.probability: 1.0
+spring.kafka.template.observation-enabled: true
+spring.kafka.listener.observation-enabled: true
