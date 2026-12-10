@@ -38,6 +38,12 @@
       <artifactId>kafka-streams</artifactId>
     </dependency>
     <dependency>
+      <!-- TopologyTestDriver: testa a topologia e o store sem broker -->
+      <groupId>org.apache.kafka</groupId>
+      <artifactId>kafka-streams-test-utils</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
       <groupId>io.confluent</groupId>
       <artifactId>kafka-streams-avro-serde</artifactId>
     </dependency>

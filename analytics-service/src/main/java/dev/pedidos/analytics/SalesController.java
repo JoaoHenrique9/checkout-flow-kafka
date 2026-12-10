@@ -23,6 +23,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 public class SalesController {
 
+    /** Tamanho da janela da topologia (SalesTopology: TimeWindows de 1 minuto). */
+    private static final long WINDOW_MILLIS = Duration.ofMinutes(1).toMillis();
+
     private final StreamsBuilderFactoryBean streamsFactory;
 
     public SalesController(StreamsBuilderFactoryBean streamsFactory) {
@@ -51,6 +54,7 @@ public class SalesController {
                     Long count = orders.fetch("all", entry.key);
                     result.add(Map.of(
                             "windowStart", Instant.ofEpochMilli(entry.key).toString(),
+                            "windowEnd", Instant.ofEpochMilli(entry.key + WINDOW_MILLIS).toString(),
                             "revenueCents", entry.value,
                             "orders", count == null ? 0L : count));
                 }
