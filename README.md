@@ -28,8 +28,15 @@ COMPOSE_PROFILES=light docker compose up --build     # PowerShell: $env:COMPOSE_
 | Kafka UI (tópicos, schemas, conectores) | http://localhost:8080 |
 | Schema Registry | http://localhost:8090 |
 | Kafka Connect (Debezium) | http://localhost:8088 |
+| Postgres `checkout` (schemas `orders` e `inventory`) | localhost:5433, usuário `postgres`/`postgres` |
+| Prometheus (métricas e alertas) | http://localhost:9090 |
+| Grafana (dashboard, usuário `admin`/`admin`) | http://localhost:3001 |
+
+O Prometheus, o Grafana e o kafka-exporter ficam no perfil `full`. Como operar, o que cada painel e alerta significa e o lag de marcador transacional estão em [`docs/operacao.md`](docs/operacao.md).
 
 As requisições de demo estão em [`requests.http`](requests.http) (extensão REST Client do VS Code ou HTTP Client do IntelliJ).
+
+**`POST /orders` exige o header `Idempotency-Key`.** Repetir a mesma chave com o mesmo corpo devolve o mesmo `orderId` (sem novo pedido, reserva ou evento); a mesma chave com outro corpo devolve 422. Sem o header, a resposta é 400. As chaves expiram após 24 horas.
 
 ## Arquitetura
 
@@ -68,7 +75,7 @@ Todas as mensagens usam o `orderId` como **chave**: os eventos de um mesmo pedid
 
 | Serviço | Conceito | Onde olhar |
 |---|---|---|
-| order | Transactional Outbox, transições de estado idempotentes | `OrderService`, `infra/postgres-order/init.sql` |
+| order | Transactional Outbox, transições de estado idempotentes | `OrderService`, `infra/postgres/init.sql` (schema `orders`) |
 | inventory | Idempotência por PK, lock ordenado contra deadlock, compensação | `InventoryService` |
 | payment | Exactly-once Kafka→Kafka (consume-process-produce transacional, `read_committed`) | `PaymentListener`, `application.yml` |
 | notification | Retry não bloqueante com backoff exponencial e DLT, consumidor idempotente | `OrderConfirmedListener`, `NotificationSender` |
@@ -125,24 +132,25 @@ inventory-service/  reserva e devolução de estoque
 payment-service/    gateway simulado, transacional, com endpoint de caos
 notification-service/ notificações com retry topics e DLT
 analytics-service/  Kafka Streams
-infra/              init dos bancos, criação de tópicos, conectores Debezium
+infra/              init dos bancos, criação de tópicos, conectores Debezium, Prometheus, alertas e Grafana
+docs/               operação: subir a stack, métricas, alertas e lag de marcador transacional
 ```
 
 ## Limitações conhecidas e próximos passos
 
 - **Mensagem corrompida (poison pill) no notification-service.** O `ErrorHandlingDeserializer` evita o loop, mas encaminhar bytes inválidos para a DLT exige um `KafkaTemplate<byte[], byte[]>` dedicado. Hoje a DLT cobre falhas de processamento, não de desserialização.
 - **Limpeza da outbox.** As linhas ficam na tabela. Em produção: apagar na mesma transação do insert (o Debezium lê o WAL, então ainda captura) ou limpar por job.
-- **Idempotência do notification em memória.** Some no restart. Em produção seria uma tabela ou cache persistente.
+- **Idempotência do notification em memória.** Some no restart. Em produção seria uma tabela ou cache persistente. (A criação de pedidos já é idempotente, com a tabela `idempotency_keys`.)
 - **Sem autenticação nem TLS** no Kafka e nas APIs: é um ambiente de estudo.
 - **Testes.** Há testes unitários da lógica pura. Faltam testes de integração com Testcontainers (Kafka, Postgres e Schema Registry).
 - **Kubernetes.** Fora do escopo inicial, mas o projeto já está preparado: um Dockerfile, configuração por variáveis de ambiente e probes de liveness/readiness em `/actuator/health/**`. Próximo passo natural: Strimzi, Helm e HPA por lag.
-- **Observabilidade.** Os serviços já expõem métricas em `/actuator/prometheus`. O projeto 2 (repositório separado) instrumenta traces e logs, dashboards e alertas por SLO.
+- **Observabilidade.** Prometheus, Grafana, kafka-exporter e logs em JSON estão no repositório, com um dashboard mínimo e alertas básicos. Faltam traces distribuídos e alertas por SLO (o projeto 2, em repositório separado, cobre traces e SLO).
 
 ## Primeira execução: o que conferir
 
 Este código foi escrito sem acesso ao Maven Central nem a um daemon Docker, então **ainda não foi compilado nem executado de ponta a ponta**. Na primeira subida, confira nesta ordem:
 
 1. `docker compose up --build` compila tudo? (Java 25 com Spring Boot 3.5.x; se uma dependência reclamar da versão do Java, ajuste `java.version` no `pom.xml` raiz.)
-2. Os conectores registraram? `curl localhost:8088/connectors` deve listar `order-outbox` e `inventory-outbox`.
+2. Os conectores registraram? `curl localhost:8088/connectors` deve listar `checkout-outbox`.
 3. Os schemas Avro foram registrados no primeiro pedido? `curl localhost:8090/subjects`.
 4. Os cenários 1 a 3 funcionam de ponta a ponta?
